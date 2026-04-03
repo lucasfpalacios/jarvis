@@ -1,4 +1,4 @@
-# 🎙️ Jarvis - Personal Voice Assistant System by Lucas Palacios
+# 🎙️ Jarvis - Personal Voice Assistant System
 
 A seamless macOS automation and voice recognition assistant designed and built by **Lucas Palacios** to streamline daily workflows entirely hands-free.
 
