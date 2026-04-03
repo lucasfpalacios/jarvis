@@ -1,0 +1,16 @@
+# Ambientes Virtuales
+venv/
+env/
+.env
+
+# Caché de Python y chequeadores estáticos
+__pycache__/
+.mypy_cache/
+*.pyc
+
+# Configuraciones del IDE
+.vscode/
+
+# Librerías de tipos locales y SO
+typings/
+.DS_Store

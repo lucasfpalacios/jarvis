@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """
-Double-clap welcome script for Señor Tatay.
+Jarvis - Personal Voice Automation System
+Developed by: Lucas Palacios
+GitHub: @LucasPalacios
 
-Detects 2 claps → voz AI dice bienvenido → abre YouTube → Claude + Cursor lado a lado.
-
-Dependencias:
-    pip install sounddevice numpy pyttsx3
-
-Uso:
-    python bienvenido_tatay.py
+A personal voice assistant designed to streamline daily workflows on macOS.
+Detects a wake word ("Hola Jarvis") and automatically opens browser windows, 
+organizes applications side-by-side using AppleScript, and greets the user dynamically.
 """
 
 import os
@@ -17,61 +15,27 @@ import time
 import threading
 import subprocess
 import webbrowser
+from datetime import datetime
 
-import numpy as np
-import sounddevice as sd
+import speech_recognition as sr
 import pyttsx3
 
 # ──────────────────────────────────────────────────────────────────────────────
 #  Configuración
 # ──────────────────────────────────────────────────────────────────────────────
-SAMPLE_RATE    = 44100
-BLOCK_SIZE     = int(SAMPLE_RATE * 0.05)   # 50 ms por bloque
-THRESHOLD      = 0.20     # RMS mínimo para contar como aplauso  ← ajusta si falla
-COOLDOWN       = 0.1    # segundos de pausa mínima entre aplausos
-DOUBLE_WINDOW  = 2.0     # ventana de tiempo para el segundo aplauso
-
-YOUTUBE_URL    = "https://www.youtube.com/watch?v=hEIexwwiKKU"
-MENSAJE        = "Bienvenido a casa, señor Tatay."
-NEW_PROJECT    = os.path.expanduser("~/Desktop/nuevo_proyecto")
-
-# ──────────────────────────────────────────────────────────────────────────────
-#  Estado global
-# ──────────────────────────────────────────────────────────────────────────────
-clap_times: list[float] = []
-triggered = False
-lock = threading.Lock()
+YOUTUBE_URL    = "https://www.youtube.com/watch?v=pAgnJDJN4VA&list=RDpAgnJDJN4VA&start_radio=1"
+def obtener_saludo():
+    hora = datetime.now().hour
+    if 4 <= hora < 12:
+        saludo = "Buenos días"
+    elif 12 <= hora < 20:
+        saludo = "Buenas tardes"
+    else:
+        saludo = "Buenas noches"
+    
+    return f"¡{saludo}, señor Lucas! Todos sus sistemas están en línea y a su disposición."
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-#  Detección de aplausos
-# ──────────────────────────────────────────────────────────────────────────────
-def audio_callback(indata, frames, time_info, status):
-    global triggered, clap_times
-
-    if triggered:
-        return
-
-    rms = float(np.sqrt(np.mean(indata ** 2)))
-    now = time.time()
-
-    if rms > THRESHOLD:
-        with lock:
-            # Ignora si estamos en el cooldown del aplauso anterior
-            if clap_times and (now - clap_times[-1]) < COOLDOWN:
-                return
-
-            clap_times.append(now)
-            # Limpia aplausos fuera de la ventana
-            clap_times = [t for t in clap_times if now - t <= DOUBLE_WINDOW]
-
-            count = len(clap_times)
-            print(f"  👏  Aplauso {count}/2  (RMS={rms:.3f})")
-
-            if count >= 2:
-                triggered = True
-                clap_times = []
-                threading.Thread(target=secuencia_bienvenida, daemon=True).start()
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -80,7 +44,8 @@ def audio_callback(indata, frames, time_info, status):
 def secuencia_bienvenida():
     print("\n🚀  Iniciando secuencia de bienvenida…\n")
 
-    hablar(MENSAJE)
+    mensaje = obtener_saludo()
+    hablar(mensaje)
     abrir_youtube()
     abrir_apps_lado_a_lado()
 
@@ -88,32 +53,38 @@ def secuencia_bienvenida():
 
 
 def hablar(texto: str):
-    """TTS local con pyttsx3 (usa voces del sistema, sin API key)."""
+    """TTS usando Microsoft Edge Neural Voices para emular al Jarvis de doblaje latino."""
+    import tempfile
+    import sys
+    import subprocess
+    import os
     print(f"  🔊  Diciendo: «{texto}»")
 
-    # Primero intenta con el comando 'say' de macOS (mejor calidad)
-    resultado = subprocess.run(
-        ["say", "-v", "Monica", texto],
-        capture_output=True
-    )
-    if resultado.returncode == 0:
-        return  # éxito con Monica (voz española de macOS)
+    edge_tts_bin = os.path.join(os.path.dirname(sys.executable), "edge-tts")
+    
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
+            tmp_name = tmp.name
+        
+        # 'Jorge' es la voz de Español (México). Alonso era profunda, pero Jorge
+        # tiene la DICCION más cristalina, limpia y fluida (menos distorsión de bajo).
+        voz = "es-MX-JorgeNeural"
+        
+        # Generar audio neuronal de Microsoft nativo, sin ralentización para evitar lo robótico
+        subprocess.run([
+            edge_tts_bin, 
+            "--voice", voz, 
+            "--text", texto, 
+            "--write-media", tmp_name
+        ], check=True, capture_output=True)
+        
+        # Reproducir con el reproductor nativo de macOS
+        subprocess.run(["afplay", tmp_name])
+        os.remove(tmp_name)
 
-    # Fallback: pyttsx3
-    engine = pyttsx3.init()
-    voices = engine.getProperty("voices")
-
-    # Busca voz en español
-    esp = [v for v in voices if "es" in v.id.lower() or "spanish" in v.name.lower()]
-    if esp:
-        engine.setProperty("voice", esp[0].id)
-        print(f"     Voz seleccionada: {esp[0].name}")
-    else:
-        print("     Usando voz por defecto (no se encontró voz en español)")
-
-    engine.setProperty("rate", 148)
-    engine.say(texto)
-    engine.runAndWait()
+    except Exception as e:
+        print(f"  [!] Falló edge-tts: {e}. Usando voz de emergencia (macOS say).")
+        subprocess.run(["say", texto], capture_output=True)
 
 
 def abrir_youtube():
@@ -126,21 +97,19 @@ def abrir_apps_lado_a_lado():
     sw, sh = obtener_resolucion_pantalla()
     mitad = sw // 2
 
-    # Asegura que existe la carpeta del nuevo proyecto
-    os.makedirs(NEW_PROJECT, exist_ok=True)
-
     # ── Abre Claude ──────────────────────────────────────────────────────────
     print("  🤖  Abriendo Claude…")
     subprocess.Popen(["open", "-a", "Claude"])
     time.sleep(1.8)
 
-    # ── Abre Cursor con nuevo proyecto ───────────────────────────────────────
-    print("  💻  Abriendo Cursor…")
-    cursor_cmd = encontrar_cursor()
-    if cursor_cmd:
-        subprocess.Popen([cursor_cmd, NEW_PROJECT])
-    else:
-        subprocess.Popen(["open", "-a", "Cursor", NEW_PROJECT])
+    # ── Abre Outlook ────────────────────────────────────────────────────────
+    print("  📧  Abriendo Outlook…")
+    subprocess.Popen(["open", "-a", "Microsoft Outlook"])
+    time.sleep(1.8)
+
+    # ── Abre WhatsApp ───────────────────────────────────────────────────────
+    print("  💬  Abriendo WhatsApp…")
+    subprocess.Popen(["open", "-a", "WhatsApp"])
     time.sleep(1.8)
 
     # ── Coloca ventanas lado a lado con AppleScript ──────────────────────────
@@ -155,7 +124,7 @@ def abrir_apps_lado_a_lado():
             end tell
         end try
         try
-            tell process "Cursor"
+            tell process "Microsoft Outlook"
                 set frontmost to true
                 set position of window 1 to {{{mitad}, 0}}
                 set size of window 1 to {{{mitad}, {sh}}}
@@ -169,7 +138,7 @@ def abrir_apps_lado_a_lado():
 # ──────────────────────────────────────────────────────────────────────────────
 #  Utilidades
 # ──────────────────────────────────────────────────────────────────────────────
-def obtener_resolucion_pantalla() -> tuple[int, int]:
+def obtener_resolucion_pantalla():
     try:
         out = subprocess.run(
             ["osascript", "-e",
@@ -182,52 +151,62 @@ def obtener_resolucion_pantalla() -> tuple[int, int]:
         return 1920, 1080
 
 
-def encontrar_cursor():
-    """Devuelve la ruta del CLI de Cursor si está disponible."""
-    candidatos = [
-        "/usr/local/bin/cursor",
-        "/opt/homebrew/bin/cursor",
-        os.path.expanduser("~/.cursor/bin/cursor"),
-    ]
-    for path in candidatos:
-        if os.path.isfile(path):
-            return path
-    # Intenta por PATH
-    result = subprocess.run(["which", "cursor"], capture_output=True, text=True)
-    if result.returncode == 0:
-        return result.stdout.strip()
-    return None
-
-
 # ──────────────────────────────────────────────────────────────────────────────
 #  Main
 # ──────────────────────────────────────────────────────────────────────────────
 def main():
-    global triggered
-
     print("=" * 55)
-    print("  🎤  Escuchando aplausos… (Ctrl+C para salir)")
-    print(f"  Umbral actual: {THRESHOLD}  (ajusta THRESHOLD si falla)")
+    print("  🎤  Jarvis en línea. Di 'Hola Jarvis' para activar.")
+    print("      (Ctrl+C para salir)")
     print("=" * 55)
 
+    r = sr.Recognizer()
+    
     try:
-        with sd.InputStream(
-            samplerate=SAMPLE_RATE,
-            blocksize=BLOCK_SIZE,
-            channels=1,
-            dtype="float32",
-            callback=audio_callback,
-        ):
+        with sr.Microphone() as source:
+            print("  [⚙️] Ajustando ruido de fondo (silencio por favor)...")
+            r.adjust_for_ambient_noise(source, duration=2.0)
+            
+            # 🚀 AJUSTES DE VELOCIDAD:
+            # Hacemos que reconozca pausas mucho más rápido para no quedarse "grabando" ruido
+            r.pause_threshold = 0.5            # Segundos de silencio para considerar que terminaste de hablar
+            r.non_speaking_duration = 0.3      # Segundos para cortar el audio
+            r.dynamic_energy_ratio = 1.5       # Se vuelve más estricto con los ruidos del entorno
+            
+            print("  [✅] Micrófono calibrado.\n")
+            
             while True:
-                time.sleep(0.1)
-                if triggered:
-                    # Espera a que la secuencia acabe y vuelve a escuchar
-                    time.sleep(8)
-                    triggered = False
-                    print("\n👂  Escuchando de nuevo…\n")
+                print("👂  Escuchando…")
+                try:
+                    # Captura super rápida: si no hay voz en 1 segundo, vuelve a intentar sin trabarse. 
+                    # Límite máximo de frase 3 segundos (para "Hola Jarvis").
+                    audio = r.listen(source, timeout=1.5, phrase_time_limit=3)
+                    
+                    texto_detectado = r.recognize_google(audio, language="es-ES").lower()
+                    print(f"  [🗣️] Escuché: '{texto_detectado}'")
+                    
+                    # Variantes probables del motor de Google
+                    if "hola jarvis" in texto_detectado or "hola harvis" in texto_detectado or "a jarvis" in texto_detectado:
+                        secuencia_bienvenida()
+                        # Pausamos 2 segunditos para estabilizar y que no se auto-escuche
+                        time.sleep(2)
+                        print("\n==================================")
+                        
+                except sr.UnknownValueError:
+                    # Murmullos o ruido que no es una palabra válida
+                    pass
+                except sr.WaitTimeoutError:
+                    # No escuchó nada en mucho tiempo, seguimos en el loop
+                    pass
+                except sr.RequestError as e:
+                    print(f"  [!] Error de conexión con el reconocimiento de voz: {e}")
+                    
     except KeyboardInterrupt:
         print("\n\nHasta luego! 👋")
         sys.exit(0)
+    except Exception as e:
+        print(f"\n[!] Ocurrió un error con el micrófono: {e}")
+        print("Asegúrate de haber instalado los permisos de micrófono para tu Terminal/Antigravity.")
 
 
 if __name__ == "__main__":
